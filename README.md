@@ -44,6 +44,8 @@ import { assessEvmRequest } from '@vexowallet/tx-risk'
 // Your wallet's own registry: only the networks and tokens it ships.
 const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
 const registry = {
+  // How the findings name your wallet: "Acme Wallet does not recognise this contract".
+  walletName: 'Acme Wallet',
   evmNetwork: (chainId) =>
     chainId === 1 ? { name: 'Ethereum', testnet: false, nativeSymbol: 'ETH', nativeCoingeckoId: 'ethereum' } : null,
   evmToken: (chainId, address) =>
@@ -103,7 +105,7 @@ The unlimited ERC-20 approval to a contract no list knows:
     {
       "code": "unverified_grant",
       "level": "critical",
-      "headline": "HIGH RISK — Vexo does not recognise this contract",
+      "headline": "HIGH RISK — Acme Wallet does not recognise this contract",
       "body": [
         "Lets 0x000000000000000000000000000000000000dEaD move ALL your USDC from your wallet, with no end date.",
         "Whoever controls this contract can use it.",
@@ -142,7 +144,7 @@ The Permit2 signature to a verified service — calmer, but still a caution beca
 ```
 
 How a screen uses the result: draw the panel in the colour of `level`; show the first finding's `headline` as the title
-and every `body` line below it; for `critical`, require the user to tick `confirm` (and, in Vexo, wait a few seconds,
+and every `body` line below it; for `critical`, require the user to tick `confirm` (and, as Vexo Wallet does, wait a few seconds,
 `CRITICAL_CONFIRM_DELAY_MS`); `dialogLine` is a one-line, printable-ASCII version (at most 53 characters) for a native
 OS confirmation dialog.
 
@@ -220,8 +222,9 @@ OS confirmation dialog.
   return a user-added token, and keep mainnet and testnet addresses apart.
 - **Prices are yours.** Order checks ("pays under half", "pays dust") use the `prices` you pass; with none, only
   stablecoins are valued and the rest is reported as "cannot value".
-- **Wording.** Findings are English sentences written for Vexo Wallet's screens and name Vexo in places ("Vexo does not
-  recognise this contract"). Use `code`, `level` and the structured readers if you need your own words.
+- **Wording.** Findings are English sentences written for a wallet's approval screens; they name your wallet by
+  `RiskRegistry.walletName` ("Acme Wallet does not recognise this contract"). Use `code`, `level` and the structured
+  readers if you need your own words or another language.
 - **Scope.** EVM and Solana only; Solana covers the System, SPL Token, Token-2022 and Stake programs.
 
 Found a way to make a dangerous request read as calm? Please report it privately — see [SECURITY.md](./SECURITY.md).

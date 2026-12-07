@@ -46,6 +46,25 @@ describe('transactions', () => {
     expect(bounded?.dialogLine).toBe('HIGH RISK: unknown spender for USDC')
   })
 
+  it("names the wallet as the registry does, in every finding", () => {
+    const registry = { ...REGISTRY, walletName: 'Acme Wallet' }
+    const unknown = run({ method: 'eth_sendTransaction', params: [tx(USDC, approve(DRAINER, ethers.MaxUint256))], registry }).findings[0]
+    expect(unknown?.headline).toBe('HIGH RISK — Acme Wallet does not recognise this contract')
+    const internal = run({ method: 'eth_sendTransaction', params: [tx(STABLECOIN_FORWARDER, '0xdeadbeef')], registry }).findings[0]
+    expect(internal?.headline).toBe('HIGH RISK — only Acme Wallet itself uses this contract')
+    expect(internal?.body[0]).toBe(`${ethers.getAddress(STABLECOIN_FORWARDER)} is one of Acme Wallet's own contracts. Acme Wallet uses it by itself: a site never needs you to approve it, call it or sign for it.`)
+    // The captured dApp requests, from their own site and from any other, never say another wallet's name.
+    let named = 0
+    for (const c of Object.values(REAL_PAYLOADS)) {
+      for (const attestedHost of [new URL(c.origin).hostname, null]) {
+        const text = JSON.stringify(run({ chainId: c.chainId, method: 'eth_signTypedData_v4', params: [OWNER, JSON.stringify(c.typedData)], attestedHost, registry }).findings)
+        expect(text).not.toContain('Vexo')
+        if (text.includes('Acme Wallet')) named++
+      }
+    }
+    expect(named).toBeGreaterThan(0)
+  })
+
   it('approve to Permit2 is caution when unlimited, info when bounded', () => {
     const unlimited = send(USDC, approve(PERMIT2, ethers.MaxUint256))
     expect(unlimited.level).toBe('caution')

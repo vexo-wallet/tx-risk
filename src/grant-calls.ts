@@ -54,7 +54,7 @@ const MULTICALLS: ReadonlyMap<string, readonly string[]> = new Map([
   ['0xac9650d8', ['bytes[]']],
   ['0x5ae401dc', ['uint256', 'bytes[]']],
 ])
-/** More inner calls than this and the batch is read as one call Vexo cannot read. */
+/** More inner calls than this and the batch is read as one call the wallet cannot read. */
 export const MAX_MULTICALL_CALLS = 32
 
 const UINT160_LIMIT = 1n << 160n
@@ -209,7 +209,7 @@ const TRANSFERS: ReadonlyMap<string, (typeof TRANSFER_CALLS)[keyof typeof TRANSF
 
 /**
  * The transfer a call makes; null for any other call, or one whose arguments stop short. The aliases are read on a
- * registry token only: on any other contract their selector means nothing in particular, and it stays "a function Vexo
+ * registry token only: on any other contract their selector means nothing in particular, and it stays "a function the wallet
  * does not recognise".
  */
 export function readTransferCall(reg: RiskRegistry, p: Readonly<{ chainId: number | null; to: string; data: string }>): TransferCall | null {

@@ -243,6 +243,7 @@ describe('reading', () => {
   it('a program outside the static keys, or bytes that are no transaction, cannot be checked: critical', () => {
     expect(codes(assess(KEYS, [{ program: 9, accounts: [], data: [] }]))).toEqual(['unassessed'])
     expect(codes(assessSolanaTransaction(Uint8Array.from([1, 2, 3]), WALLET, REGISTRY))).toEqual(['unassessed'])
+    expect(assessSolanaTransaction(Uint8Array.from([1, 2, 3]), WALLET, { ...REGISTRY, walletName: 'Acme Wallet' }).findings[0]?.headline).toBe('HIGH RISK — Acme Wallet could not check this request')
     expect(() => assessSolanaTransaction(new Uint8Array(0), WALLET, REGISTRY)).not.toThrow()
   })
 

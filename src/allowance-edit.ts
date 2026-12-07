@@ -24,7 +24,7 @@ export type EditableAllowance = Readonly<{
   requestedUnlimited: boolean
   /** permit2 only (uint48; 0 = valid in the block it is sent in). */
   requestedExpiration: bigint | null
-  /** The registry's, on the request's side; null for a token Vexo does not know (amounts are then in base units). */
+  /** The registry's, on the request's side; null for a token the wallet does not know (amounts are then in base units). */
   decimals: number | null
   symbol: string | null
 }>

@@ -83,17 +83,19 @@ export type EvmRiskInput = Readonly<{
 const CONTINUE_ONLY_IF_TRUSTED = 'Only continue if you trust this site completely.'
 const REVOKE_AFTERWARDS = 'It is a real service, but if you will not use it again, revoke it afterwards.'
 const SIGNATURE_FIXED = 'This is a signature: its amount and expiry cannot be changed here. Reject it if you do not want this.'
-const UNKNOWN_CONTRACT = 'HIGH RISK — Vexo does not recognise this contract'
+const unknownContract = (reg: RiskRegistry): string => `HIGH RISK — ${reg.walletName} does not recognise this contract`
 
-export const UNASSESSED: RiskAssessment = assessmentOf(
+/** The assessment of a request the engine could not read: critical, never a silent pass. */
+export const unassessed = (reg: RiskRegistry): RiskAssessment =>
+  assessmentOf(
   [
     {
       code: 'unassessed',
       level: 'critical',
-      headline: 'HIGH RISK — Vexo could not check this request',
-      body: ['Something in this request kept Vexo from checking what it allows.', CONTINUE_ONLY_IF_TRUSTED],
-      confirm: 'I understand Vexo could not check this request',
-      dialogLine: 'HIGH RISK: Vexo could not check this request',
+      headline: `HIGH RISK — ${reg.walletName} could not check this request`,
+      body: [`Something in this request kept ${reg.walletName} from checking what it allows.`, CONTINUE_ONLY_IF_TRUSTED],
+      confirm: `I understand ${reg.walletName} could not check this request`,
+      dialogLine: `HIGH RISK: ${reg.walletName} could not check this request`,
     },
   ],
   null,
@@ -103,7 +105,7 @@ export function assessEvmRequest(p: EvmRiskInput): RiskAssessment {
   try {
     return withOriginFlags(assess(p), p.origin)
   } catch {
-    return UNASSESSED
+    return unassessed(p.registry)
   }
 }
 
@@ -210,7 +212,7 @@ const signatureLines = (how: GrantKind): readonly string[] =>
   how.kind === 'transaction' ? [] : [`The signature can be submitted ${deadlineText(how.deadline)}.`, SIGNATURE_FIXED]
 
 function grantFindings(reg: RiskRegistry, g: Grant): readonly RiskFinding[] {
-  if (isInternalContract(reg, g.spender)) return [internalFinding(g.spender)]
+  if (isInternalContract(reg, g.spender)) return [internalFinding(reg, g.spender)]
   // An amount of 0 grants nothing — unless it may be NFT #0.
   const live = g.allowances.filter((a) => a.amount > 0n || a.maybeNft)
   const service = verifiedOf(reg, g.chainId, g.spender)
@@ -267,7 +269,7 @@ function unverifiedGrant(reg: RiskRegistry, g: Grant, live: readonly Allowance[]
   return {
     code: 'unverified_grant',
     level: 'critical',
-    headline: UNKNOWN_CONTRACT,
+    headline: unknownContract(reg),
     body,
     confirm,
     dialogLine: dialogLine(
@@ -300,18 +302,18 @@ function revocation(body: readonly string[]): RiskFinding {
   return { code: 'revocation', level: 'info', headline: 'This removes a permission', body, confirm: null, dialogLine: null }
 }
 
-function internalFinding(address: string): RiskFinding {
+function internalFinding(reg: RiskRegistry, address: string): RiskFinding {
   return {
     code: 'internal_contract',
     level: 'critical',
-    headline: 'HIGH RISK — only Vexo itself uses this contract',
+    headline: `HIGH RISK — only ${reg.walletName} itself uses this contract`,
     body: [
-      `${ethers.getAddress(address)} is Vexo's own gas-less transfer contract. Vexo uses it by itself: a site never needs you to approve it, call it or sign for it.`,
+      `${ethers.getAddress(address)} is one of ${reg.walletName}'s own contracts. ${reg.walletName} uses it by itself: a site never needs you to approve it, call it or sign for it.`,
       'A request for it is an attempt to move your funds.',
       CONTINUE_ONLY_IF_TRUSTED,
     ],
     confirm: 'I understand a website should never ask for this',
-    dialogLine: dialogLine('critical', ["asks for Vexo's own transfer contract"], 'asks for a Vexo contract'),
+    dialogLine: dialogLine('critical', [`asks for ${reg.walletName}'s own contract`], `asks for a ${reg.walletName} contract`),
   }
 }
 
@@ -342,7 +344,7 @@ function operatorPower(reg: RiskRegistry, fn: OperatorGrant['fn'], chainId: numb
 }
 
 function operatorFindings(reg: RiskRegistry, g: OperatorGrant): readonly RiskFinding[] {
-  if (isInternalContract(reg, g.operator)) return [internalFinding(g.operator)]
+  if (isInternalContract(reg, g.operator)) return [internalFinding(reg, g.operator)]
   const listed = verifiedOf(reg, g.chainId, g.operator)
   const service = listed !== null && listed.role === 'position_manager' ? listed : null
   const who = service === null ? g.operator : `${service.service} (${g.operator})`
@@ -355,7 +357,7 @@ function operatorFindings(reg: RiskRegistry, g: OperatorGrant): readonly RiskFin
       {
         code: 'unverified_operator',
         level: 'critical',
-        headline: UNKNOWN_CONTRACT,
+        headline: unknownContract(reg),
         body: [line, 'Whoever controls this contract can do this at any time.', ...signature, CONTINUE_ONLY_IF_TRUSTED],
         confirm: 'I understand this contract can take what I hold there',
         dialogLine: dialogLine('critical', [], 'unknown operator over your funds'),
@@ -378,7 +380,7 @@ type Delegation = Readonly<{ chainId: number | null; debtToken: string; delegate
 
 /** Aave credit delegation: the delegatee borrows in the user's name, against the user's collateral. */
 function delegationFindings(reg: RiskRegistry, d: Delegation): readonly RiskFinding[] {
-  if (isInternalContract(reg, d.delegatee)) return [internalFinding(d.delegatee)]
+  if (isInternalContract(reg, d.delegatee)) return [internalFinding(reg, d.delegatee)]
   const listed = verifiedOf(reg, d.chainId, d.delegatee)
   const service = listed !== null && listed.role === 'lending' ? listed : null
   const who = service === null ? d.delegatee : `${service.service} (${d.delegatee})`
@@ -392,7 +394,7 @@ function delegationFindings(reg: RiskRegistry, d: Delegation): readonly RiskFind
       {
         code: 'unverified_grant',
         level: 'critical',
-        headline: UNKNOWN_CONTRACT,
+        headline: unknownContract(reg),
         body: [line, 'Whoever controls this contract can borrow at any time.', ...signature, CONTINUE_ONLY_IF_TRUSTED],
         confirm: 'I understand this contract can borrow in my name',
         dialogLine: dialogLine('critical', [], 'unknown contract may borrow in your name'),
@@ -418,7 +420,7 @@ const NFT_ROLES: ReadonlySet<VerifiedRole> = new Set(['nft_marketplace', 'nft_co
 const DECREASE_ALLOWANCE = '0xa457c2d7'
 /**
  * Coin sent to a registry token that the token takes for itself: a wrap (`deposit()`), or Lido's stake
- * (`submit(address referral)`) — the main staking flow read as "you send ETH to a contract Vexo does not recognise"
+ * (`submit(address referral)`) — the main staking flow read as "you send ETH to a contract the wallet does not recognise"
  *.
  */
 const COIN_DEPOSIT_CALLS: ReadonlySet<string> = new Set(['0xd0e30db0', '0xa1903eab'])
@@ -454,12 +456,12 @@ function transactionRisk(reg: RiskRegistry, raw: unknown, chainId: number | null
 }
 
 /**
- * A call's findings: any call of — or coin sent to — a Vexo contract; what its calldata grants, sends or does;
- * and coin sent to a contract Vexo does not know, whatever the calldata. A plain coin transfer from the
- * wallet says nothing (Vexo cannot tell a wallet from a contract); one a Safe makes is named.
+ * A call's findings: any call of — or coin sent to — one of the wallet's own contracts; what its calldata grants, sends or does;
+ * and coin sent to a contract the wallet does not know, whatever the calldata. A plain coin transfer from the
+ * wallet says nothing (the engine cannot tell a wallet from a contract); one a Safe makes is named.
  */
 function callRisk(reg: RiskRegistry, call: Call): readonly RiskFinding[] {
-  if (isInternalContract(reg, call.to)) return [internalFinding(call.to)]
+  if (isInternalContract(reg, call.to)) return [internalFinding(reg, call.to)]
   if (call.data === null) {
     if (call.context !== 'safe' && call.context !== 'cow_shed') return []
     // Coin the user's CoW Shed account sends the user goes home.
@@ -489,7 +491,7 @@ function dataFindings(reg: RiskRegistry, call: DataCall, depth: number): readonl
     // A self-call batch runs each call as the user's own: one approve inside it is an approve.
     const inner: DataCall = { ...call, valueWei: 0n, context: call.context === 'transaction' ? 'batch' : call.context }
     const found = batch.calls.flatMap((data) => dataFindings(reg, { ...inner, data }, depth - 1))
-    // Several functions Vexo cannot read on one contract say it once.
+    // Several functions the wallet cannot read on one contract say it once.
     const firstUnknown = found.findIndex((f) => f.code === 'unknown_function')
     return found.filter((f, i) => f.code !== 'unknown_function' || i === firstUnknown)
   }
@@ -540,7 +542,7 @@ function grantCallFindings(reg: RiskRegistry, chainId: number | null, grant: Gra
 
 function nftOperator(reg: RiskRegistry, chainId: number | null, grant: Extract<GrantCall, Readonly<{ kind: 'nft_operator' }>>): readonly RiskFinding[] {
   const { operator, collection } = grant
-  if (isInternalContract(reg, operator)) return [internalFinding(operator)]
+  if (isInternalContract(reg, operator)) return [internalFinding(reg, operator)]
   const listed = verifiedOf(reg, chainId, operator)
   const service = listed !== null && NFT_ROLES.has(listed.role) ? listed : null
   const who = service === null ? operator : `${service.service} (${operator})`
@@ -551,7 +553,7 @@ function nftOperator(reg: RiskRegistry, chainId: number | null, grant: Extract<G
       {
         code: 'unverified_nft_operator',
         level: 'critical',
-        headline: UNKNOWN_CONTRACT,
+        headline: unknownContract(reg),
         body: [line, 'Whoever controls this contract can take them at any time.', CONTINUE_ONLY_IF_TRUSTED],
         confirm: 'I understand this contract can transfer every NFT of this collection',
         dialogLine: dialogLine('critical', [], 'unknown operator for all your NFTs'),
@@ -571,7 +573,7 @@ function nftOperator(reg: RiskRegistry, chainId: number | null, grant: Extract<G
 }
 
 /**
- * Coin sent to a contract Vexo does not know; null otherwise. A verified service is exempt, and a registry token only
+ * Coin sent to a contract the wallet does not know; null otherwise. A verified service is exempt, and a registry token only
  * for what it takes coin for (a wrap, Lido's stake): coin sent with any other function of a token is neither.
  */
 function valueFinding(reg: RiskRegistry, call: Call): RiskFinding | null {
@@ -583,15 +585,15 @@ function valueFinding(reg: RiskRegistry, call: Call): RiskFinding | null {
   const selector = call.data === null ? null : selectorOf(call.data)
   if (token !== null) {
     if (selector !== null && COIN_DEPOSIT_CALLS.has(selector)) return null
-    // A token Vexo knows: said as such, not as the "claim" scam's contract — and a function Vexo reads (a delegation, a
+    // A token the wallet knows: said as such, not as the "claim" scam's contract — and a function the wallet reads (a delegation, a
     // transfer) as one that takes no coin, not as one it cannot read.
     const read = call.data !== null && selector !== null && (KNOWN_TOKEN_CALLS.has(selector) || readGrantCall(reg, { ...call, data: call.data }) !== null || readTransferCall(reg, { ...call, data: call.data }) !== null)
-    const how = read ? 'a function that takes no coin' : 'a function Vexo cannot read'
+    const how = read ? 'a function that takes no coin' : `a function ${reg.walletName} cannot read`
     return {
       code: 'value_to_unknown_contract',
       level: 'caution',
       headline: `CAUTION — you send ${native} to ${token.symbol} with ${how}`,
-      body: [`It sends ${native} to ${token.symbol} (${to}), a token Vexo knows, with ${how}. A token rarely needs coin sent to it.`],
+      body: [`It sends ${native} to ${token.symbol} (${to}), a token ${reg.walletName} knows, with ${how}. A token rarely needs coin sent to it.`],
       confirm: null,
       dialogLine: dialogLine(
         'caution',
@@ -604,8 +606,8 @@ function valueFinding(reg: RiskRegistry, call: Call): RiskFinding | null {
   return {
     code: 'value_to_unknown_contract',
     level: 'caution',
-    headline: `CAUTION — you send ${native} to a contract Vexo does not recognise`,
-    body: [`${to} is not on Vexo's list of verified services, and this call sends it ${native}.`, 'Sites that promise a reward for "claiming" often ask for exactly this.'],
+    headline: `CAUTION — you send ${native} to a contract ${reg.walletName} does not recognise`,
+    body: [`${to} is not on ${reg.walletName}'s list of verified services, and this call sends it ${native}.`, 'Sites that promise a reward for "claiming" often ask for exactly this.'],
     confirm: null,
     dialogLine: dialogLine('caution', [/^[A-Z]{2,6}$/.test(symbol) ? `sends ${symbol} to an unknown contract` : null], 'sends coins to an unknown contract'),
   }
@@ -630,12 +632,12 @@ function namedAddresses(data: string, wallet: string | null): readonly string[] 
 }
 
 /**
- * A function Vexo cannot read: nothing on a verified service; on a token the wallet knows, a neutral line — or a caution
+ * A function the wallet cannot read: nothing on a verified service; on a token the wallet knows, a neutral line — or a caution
  * when it names another address (a transfer by another name); a caution on any other contract.
  */
 function unknownFunction(reg: RiskRegistry, call: DataCall): readonly RiskFinding[] {
   const service = verifiedOf(reg, call.chainId, call.to)
-  if (service !== null) return call.context === 'cow_shed' ? [unreadHookCall(call, service)] : []
+  if (service !== null) return call.context === 'cow_shed' ? [unreadHookCall(reg, call, service)] : []
   const to = ethers.getAddress(call.to)
   const selector = selectorOf(call.data)
   const fn = selector === null ? 'a function it cannot name' : `function ${selector}`
@@ -647,8 +649,8 @@ function unknownFunction(reg: RiskRegistry, call: DataCall): readonly RiskFindin
         {
           code: 'unknown_function',
           level: 'info',
-          headline: 'Vexo does not recognise this function',
-          body: [`It calls ${fn} on ${token.symbol} (${to}), a token Vexo knows; Vexo cannot tell what this function does.`],
+          headline: `${reg.walletName} does not recognise this function`,
+          body: [`It calls ${fn} on ${token.symbol} (${to}), a token ${reg.walletName} knows; ${reg.walletName} cannot tell what this function does.`],
           confirm: null,
           dialogLine: null,
         },
@@ -658,9 +660,9 @@ function unknownFunction(reg: RiskRegistry, call: DataCall): readonly RiskFindin
       {
         code: 'unknown_function',
         level: 'caution',
-        headline: `CAUTION — Vexo does not recognise this ${token.symbol} function`,
+        headline: `CAUTION — ${reg.walletName} does not recognise this ${token.symbol} function`,
         body: [
-          `It calls ${fn} on ${token.symbol} (${to}) and names ${named.join(', ')}. Vexo cannot tell whether it sends your ${token.symbol} there.`,
+          `It calls ${fn} on ${token.symbol} (${to}) and names ${named.join(', ')}. ${reg.walletName} cannot tell whether it sends your ${token.symbol} there.`,
           'Continue only if you know this site and expected this.',
         ],
         confirm: null,
@@ -672,8 +674,8 @@ function unknownFunction(reg: RiskRegistry, call: DataCall): readonly RiskFindin
     {
       code: 'unknown_function',
       level: 'caution',
-      headline: 'CAUTION — Vexo does not recognise this contract',
-      body: [`It calls ${fn} on ${to}, which is not on Vexo's list of verified services, so Vexo cannot tell what it does.`, 'Continue only if you know this site and expected this.'],
+      headline: `CAUTION — ${reg.walletName} does not recognise this contract`,
+      body: [`It calls ${fn} on ${to}, which is not on ${reg.walletName}'s list of verified services, so ${reg.walletName} cannot tell what it does.`, 'Continue only if you know this site and expected this.'],
       confirm: null,
       dialogLine: dialogLine('caution', [], 'unknown function on an unknown contract'),
     },
@@ -681,27 +683,27 @@ function unknownFunction(reg: RiskRegistry, call: DataCall): readonly RiskFindin
 }
 
 /**
- * A call of the user's CoW Shed account to a verified service that Vexo cannot read: for a cross-chain swap, the
- * bridge deposit — its calldata names where the tokens arrive, which Vexo does not decode. Calm, it let a site bridge
+ * A call of the user's CoW Shed account to a verified service that the wallet cannot read: for a cross-chain swap, the
+ * bridge deposit — its calldata names where the tokens arrive, which the wallet does not decode. Calm, it let a site bridge
  * the user's swap to its own address on another chain.
  */
-function unreadHookCall(call: DataCall, service: VerifiedService): RiskFinding {
+function unreadHookCall(reg: RiskRegistry, call: DataCall, service: VerifiedService): RiskFinding {
   const selector = selectorOf(call.data)
   return {
     code: 'unknown_function',
     level: 'caution',
-    headline: `CAUTION — Vexo cannot read where ${service.service} sends your funds`,
+    headline: `CAUTION — ${reg.walletName} cannot read where ${service.service} sends your funds`,
     body: [
-      `Your CoW Shed account calls ${selector === null ? 'a function' : `function ${selector}`} on ${service.service} (${ethers.getAddress(call.to)}), a real service, but Vexo cannot read where it sends your tokens — for a bridge, the address and the network they arrive on.`,
+      `Your CoW Shed account calls ${selector === null ? 'a function' : `function ${selector}`} on ${service.service} (${ethers.getAddress(call.to)}), a real service, but ${reg.walletName} cannot read where it sends your tokens — for a bridge, the address and the network they arrive on.`,
       'Check the destination on the site before you sign.',
     ],
     confirm: null,
-    dialogLine: dialogLine('caution', [`unreadable call to ${service.service}`], 'a call Vexo cannot read'),
+    dialogLine: dialogLine('caution', [`unreadable call to ${service.service}`], `a call ${reg.walletName} cannot read`),
   }
 }
 
 /**
- * A batch Vexo cannot read whole (too deep, too many calls, or not decodable): a caution on a verified service, critical
+ * A batch the wallet cannot read whole (too deep, too many calls, or not decodable): a caution on a verified service, critical
  * on anything else — never "an unknown function".
  */
 function unreadableBatch(reg: RiskRegistry, call: DataCall): RiskFinding {
@@ -710,19 +712,19 @@ function unreadableBatch(reg: RiskRegistry, call: DataCall): RiskFinding {
     return {
       code: 'unreadable_batch',
       level: 'caution',
-      headline: `CAUTION — Vexo cannot read every call of this ${service.service} batch`,
-      body: [`It runs a batch of calls on ${service.service} (${ethers.getAddress(call.to)}), a real service, that Vexo cannot read whole.`, 'Check what it does on the site before you continue.'],
+      headline: `CAUTION — ${reg.walletName} cannot read every call of this ${service.service} batch`,
+      body: [`It runs a batch of calls on ${service.service} (${ethers.getAddress(call.to)}), a real service, that ${reg.walletName} cannot read whole.`, 'Check what it does on the site before you continue.'],
       confirm: null,
-      dialogLine: dialogLine('caution', [`batch Vexo cannot read on ${service.service}`], 'a batch Vexo cannot read'),
+      dialogLine: dialogLine('caution', [`batch ${reg.walletName} cannot read on ${service.service}`], `a batch ${reg.walletName} cannot read`),
     }
   }
   return {
     code: 'unreadable_batch',
     level: 'critical',
-    headline: 'HIGH RISK — Vexo cannot read every call of this batch',
-    body: [`It runs a batch of calls on ${ethers.getAddress(call.to)} that Vexo cannot read whole, so it cannot tell what they allow.`, CONTINUE_ONLY_IF_TRUSTED],
-    confirm: 'I understand Vexo cannot read what this batch does',
-    dialogLine: dialogLine('critical', [], 'a batch Vexo cannot read'),
+    headline: `HIGH RISK — ${reg.walletName} cannot read every call of this batch`,
+    body: [`It runs a batch of calls on ${ethers.getAddress(call.to)} that ${reg.walletName} cannot read whole, so it cannot tell what they allow.`, CONTINUE_ONLY_IF_TRUSTED],
+    confirm: `I understand ${reg.walletName} cannot read what this batch does`,
+    dialogLine: dialogLine('critical', [], `a batch ${reg.walletName} cannot read`),
   }
 }
 
@@ -848,10 +850,10 @@ function safeRisk(reg: RiskRegistry, chainId: number, grant: Extract<TypedGrant,
         {
           code: 'unreadable_batch',
           level: 'critical',
-          headline: 'HIGH RISK — Vexo cannot read every call of this Safe batch',
-          body: ['It runs a batch of calls from your Safe that Vexo cannot read whole, so it cannot tell what they do with the Safe.', CONTINUE_ONLY_IF_TRUSTED],
-          confirm: 'I understand Vexo cannot read what this Safe batch does',
-          dialogLine: dialogLine('critical', [], 'a Safe batch Vexo cannot read'),
+          headline: `HIGH RISK — ${reg.walletName} cannot read every call of this Safe batch`,
+          body: [`It runs a batch of calls from your Safe that ${reg.walletName} cannot read whole, so it cannot tell what they do with the Safe.`, CONTINUE_ONLY_IF_TRUSTED],
+          confirm: `I understand ${reg.walletName} cannot read what this Safe batch does`,
+          dialogLine: dialogLine('critical', [], `a Safe batch ${reg.walletName} cannot read`),
         },
       ]
     : []
@@ -861,7 +863,7 @@ function safeRisk(reg: RiskRegistry, chainId: number, grant: Extract<TypedGrant,
 /** One call of a Safe transaction: a delegatecall runs its target's code as the Safe; a call reads as the Safe's own. */
 function safeCallRisk(reg: RiskRegistry, chainId: number, call: SafeCall, safe: string | null, wallet: string | null): readonly RiskFinding[] {
   if (!call.delegatecall) return callRisk(reg, { chainId, to: call.to, valueWei: call.valueWei, data: call.data === '0x' ? null : call.data, wallet, context: 'safe', safe })
-  if (isInternalContract(reg, call.to)) return [internalFinding(call.to)]
+  if (isInternalContract(reg, call.to)) return [internalFinding(reg, call.to)]
   return [
     {
       code: 'safe_delegatecall',
@@ -884,7 +886,7 @@ function safeCallRisk(reg: RiskRegistry, chainId: number, call: SafeCall, safe: 
 const SAFE_EXEC_OVERHEAD_GAS = 500_000n
 /** A refund in the chain's coin above this many wei (0.01 of an 18-decimal coin) is critical. */
 const COIN_REFUND_BOUND = 10n ** 16n
-/** A refund in a token worth more than this many dollars — or that Vexo cannot value — is critical. */
+/** A refund in a token worth more than this many dollars — or that the wallet cannot value — is critical. */
 const TOKEN_REFUND_BOUND_USD = 5
 
 /**
@@ -935,7 +937,7 @@ function typedDataRisk(reg: RiskRegistry, p: TypedInput): RiskAssessment {
   const read = describeTypedData(reg, p.raw, chainId, p.prices)
   if (!read.ok) return NO_RISK
   const s = read.value
-  if (s.verifyingContract !== null && isInternalContract(reg, s.verifyingContract)) return assessmentOf([internalFinding(s.verifyingContract)], null)
+  if (s.verifyingContract !== null && isInternalContract(reg, s.verifyingContract)) return assessmentOf([internalFinding(reg, s.verifyingContract)], null)
   // The same reading describeTypedData made: the signed type's declared fields.
   const typed = readTypedData(p.raw, chainId)
   const grant = typed.ok ? readTypedGrant(typed.value) : null
@@ -943,7 +945,7 @@ function typedDataRisk(reg: RiskRegistry, p: TypedInput): RiskAssessment {
     ...approvalRisk(reg, s, chainId),
     ...witnessRisk(reg, s, chainId),
     ...authorizationRisk(reg, s, chainId),
-    ...orderRisk(s.orders, p.prices),
+    ...orderRisk(reg, s.orders, p.prices),
     ...(grant === null ? [] : typedGrantRisk(reg, { grant, s, chainId, prices: p.prices, wallet: p.wallet, attestedHost: p.attestedHost })),
   ]
   const recognised = s.approval !== null || s.authorization !== null || s.orders.length > 0 || grant !== null || PERMIT_TYPES.has(s.primaryType) || AUTHORIZATION_TYPES.has(s.primaryType)
@@ -952,7 +954,7 @@ function typedDataRisk(reg: RiskRegistry, p: TypedInput): RiskAssessment {
 
 /**
  * A signature no network binds: neither a chainId nor a salt that is the request's chain id (Polygon's USDT0 and its
- * MetaTransaction tokens bind the chain by salt). Any other salt binds nothing Vexo can tell.
+ * MetaTransaction tokens bind the chain by salt). Any other salt binds nothing the wallet can tell.
  */
 function unbound(s: TypedDataSummary, chainId: number): boolean {
   if (s.chainId !== null) return false
@@ -966,9 +968,9 @@ function unbound(s: TypedDataSummary, chainId: number): boolean {
 
 function approvalRisk(reg: RiskRegistry, s: TypedDataSummary, chainId: number): readonly RiskFinding[] {
   const a = s.approval
-  if (a === null) return PERMIT_TYPES.has(s.primaryType) ? [unreadablePermit(s.primaryType)] : []
-  if (isInternalContract(reg, a.spender)) return [internalFinding(a.spender)]
-  if (a.kind === 'permit2' && !isPermit2Contract(chainId, s.verifyingContract)) return [permit2NotOfficial(s.verifyingContract)]
+  if (a === null) return PERMIT_TYPES.has(s.primaryType) ? [unreadablePermit(reg, s.primaryType)] : []
+  if (isInternalContract(reg, a.spender)) return [internalFinding(reg, a.spender)]
+  if (a.kind === 'permit2' && !isPermit2Contract(chainId, s.verifyingContract)) return [permit2NotOfficial(reg, s.verifyingContract)]
   if (unbound(s, chainId)) return [unboundFinding('permission')]
   const oneTime = a.kind === 'permit2' && a.allowances.every((x) => x.expiration === undefined)
   return grantFindings(reg, {
@@ -986,16 +988,16 @@ function approvalRisk(reg: RiskRegistry, s: TypedDataSummary, chainId: number): 
   })
 }
 
-/** Permit2's witness types: the permission is one leg of an order (UniswapX, LI.FI) whose other leg Vexo cannot read. */
+/** Permit2's witness types: the permission is one leg of an order (UniswapX, LI.FI) whose other leg the wallet cannot read. */
 const WITNESS_TYPES: ReadonlySet<string> = new Set(['PermitWitnessTransferFrom', 'PermitBatchWitnessTransferFrom'])
 
-const termsUnread = (reason: string): RiskFinding => ({
+const termsUnread = (reg: RiskRegistry, reason: string): RiskFinding => ({
   code: 'order_terms_unread',
   level: 'caution',
-  headline: 'CAUTION — Vexo cannot tell what you receive for this',
+  headline: `CAUTION — ${reg.walletName} cannot tell what you receive for this`,
   body: [reason, 'Check what you receive on the site before you sign.'],
   confirm: null,
-  dialogLine: dialogLine('caution', [], 'Vexo cannot read what you receive'),
+  dialogLine: dialogLine('caution', [], `${reg.walletName} cannot read what you receive`),
 })
 
 /**
@@ -1007,7 +1009,7 @@ function witnessRisk(reg: RiskRegistry, s: TypedDataSummary, chainId: number): r
   if (a === null || a.kind !== 'permit2' || !WITNESS_TYPES.has(s.primaryType) || !isPermit2Contract(chainId, s.verifyingContract) || unbound(s, chainId)) return []
   const service = verifiedOf(reg, chainId, a.spender)
   if (service === null) return []
-  return [termsUnread(`This permission is one part of an order: ${service.service} takes these tokens and pays you what the order says, and Vexo cannot read that part.`)]
+  return [termsUnread(reg, `This permission is one part of an order: ${service.service} takes these tokens and pays you what the order says, and ${reg.walletName} cannot read that part.`)]
 }
 
 /**
@@ -1018,7 +1020,7 @@ function witnessRisk(reg: RiskRegistry, s: TypedDataSummary, chainId: number): r
  */
 function authorizationRisk(reg: RiskRegistry, s: TypedDataSummary, chainId: number): readonly RiskFinding[] {
   const auth = s.authorization
-  if (auth === null) return AUTHORIZATION_TYPES.has(s.primaryType) ? [unreadablePermit(s.primaryType)] : []
+  if (auth === null) return AUTHORIZATION_TYPES.has(s.primaryType) ? [unreadablePermit(reg, s.primaryType)] : []
   if (unbound(s, chainId)) return [unboundFinding('signature')]
   const value = BigInt(auth.value)
   if (value === 0n) return []
@@ -1074,7 +1076,7 @@ function typedGrantRisk(reg: RiskRegistry,
   p: Readonly<{ grant: TypedGrant; s: TypedDataSummary; chainId: number; prices: UsdPrices; wallet: string | null; attestedHost: string | null }>,
 ): readonly RiskFinding[] {
   const { grant, s, chainId } = p
-  // A reader knows a shape, not a contract: on a contract Vexo does not know, what it reads comes with the caution an
+  // A reader knows a shape, not a contract: on a contract the wallet does not know, what it reads comes with the caution an
   // unknown signature gets — a recognised shape is never calmer than an unrecognised one.
   const unknownContract = knownContract(reg, chainId, s.verifyingContract) ? [] : unknownSignature(reg, chainId, s.verifyingContract)
   switch (grant.kind) {
@@ -1082,7 +1084,7 @@ function typedGrantRisk(reg: RiskRegistry,
       if (unbound(s, chainId)) return [unboundFinding('permission')]
       return [
         ...operatorFindings(reg, { chainId, fn: 'allowBySig', contract: grant.contract, operator: grant.operator, approved: grant.approved, how: { kind: 'signature', deadline: grant.deadline } }),
-        // A Comet market Vexo does not list, managed by Compound's own Bulker, is read whole — Comet's own
+        // A Comet market the wallet does not list, managed by Compound's own Bulker, is read whole — Comet's own
         // type only: two borrowed field names made any contract's signature read calm.
         ...(grant.canonical && hasRole(reg, chainId, grant.operator, 'position_manager') ? [] : unknownContract),
       ]
@@ -1090,7 +1092,7 @@ function typedGrantRisk(reg: RiskRegistry,
       if (unbound(s, chainId)) return [unboundFinding('permission')]
       return [
         ...delegationFindings(reg, { chainId, debtToken: grant.debtToken, delegatee: grant.delegatee, amount: grant.amount, how: { kind: 'signature', deadline: grant.deadline } }),
-        // An Aave debt token Vexo does not list, delegated to Aave's own gateway, is read whole — Aave's
+        // An Aave debt token the wallet does not list, delegated to Aave's own gateway, is read whole — Aave's
         // own type only.
         ...(grant.canonical && hasRole(reg, chainId, grant.delegatee, 'lending') ? [] : unknownContract),
       ]
@@ -1103,12 +1105,12 @@ function typedGrantRisk(reg: RiskRegistry,
       return [...unknownContract, ...swapOrderRisk(reg, { chainId, order: grant, me: p.wallet ?? grant.maker, prices: p.prices, contract: s.verifyingContract, attestedHost: p.attestedHost })]
     case 'account_hooks':
       // Only the owner's signature moves an account's funds: one for another account (or with no wallet known) does
-      // nothing Vexo can read — the unknown-signature caution it always had.
+      // nothing the wallet can read — the unknown-signature caution it always had.
       if (!isOwnCowShedAccount(p.wallet, grant.account, chainId)) return unknownSignature(reg, chainId, grant.account)
       if (unbound(s, chainId)) return [unboundFinding('signature')]
       return accountHooksRisk(reg, chainId, grant, p.wallet)
     case 'bridge_update':
-      return [bridgeUpdateFinding(grant, p.wallet, p.attestedHost)]
+      return [bridgeUpdateFinding(reg, grant, p.wallet, p.attestedHost)]
     default:
       return unreachable(grant)
   }
@@ -1117,21 +1119,21 @@ function typedGrantRisk(reg: RiskRegistry,
 /**
  * Across's speed-up: with it, any relayer delivers one of the wallet's bridges to the signed recipient, for the
  * signed amount, and is repaid all that was deposited — a site that gets it sends a pending bridge to itself. To
- * another recipient, with a message, or unread: critical. To the wallet itself, the amount anchors nothing Vexo
+ * another recipient, with a message, or unread: critical. To the wallet itself, the amount anchors nothing the wallet
  * can see (the deposit is not in the request): a caution on Across's own app as attested, critical anywhere else —
  * a stuck bridge is the natural bait for "sign to speed it up".
  */
-function bridgeUpdateFinding(u: Extract<TypedGrant, Readonly<{ kind: 'bridge_update' }>>, wallet: string | null, attestedHost: string | null): RiskFinding {
+function bridgeUpdateFinding(reg: RiskRegistry, u: Extract<TypedGrant, Readonly<{ kind: 'bridge_update' }>>, wallet: string | null, attestedHost: string | null): RiskFinding {
   const toWallet = u.recipient !== null && sameAddress(u.recipient, wallet)
   if (!toWallet || u.message === null || u.message !== '0x' || u.outputAmount === null) {
-    const where = u.recipient ?? (u.recipientWord === null ? 'a recipient Vexo cannot read' : `${u.recipientWord}, an address on a network that is not EVM`)
+    const where = u.recipient ?? (u.recipientWord === null ? `a recipient ${reg.walletName} cannot read` : `${u.recipientWord}, an address on a network that is not EVM`)
     return {
       code: 'bridge_update',
       level: 'critical',
       headline: toWallet ? 'HIGH RISK — this changes how one of your Across bridges is delivered' : 'HIGH RISK — this sends one of your Across bridges to another address',
       body: [
         toWallet
-          ? 'It lets any relayer deliver an Across bridge you made with a message Vexo cannot check, and keep what you deposited.'
+          ? `It lets any relayer deliver an Across bridge you made with a message ${reg.walletName} cannot check, and keep what you deposited.`
           : `It lets any relayer deliver an Across bridge you made to ${where} instead of to you — and be repaid all you deposited.`,
         CONTINUE_ONLY_IF_TRUSTED,
       ],
@@ -1145,7 +1147,7 @@ function bridgeUpdateFinding(u: Extract<TypedGrant, Readonly<{ kind: 'bridge_upd
       code: 'bridge_update',
       level: 'critical',
       headline: 'HIGH RISK — this lets a relayer keep one of your Across bridges',
-      body: [delivers, "Vexo cannot see the bridge to tell what that leaves you; only Across's own site asks for this, to speed up a bridge of yours.", CONTINUE_ONLY_IF_TRUSTED],
+      body: [delivers, `${reg.walletName} cannot see the bridge to tell what that leaves you; only Across's own site asks for this, to speed up a bridge of yours.`, CONTINUE_ONLY_IF_TRUSTED],
       confirm: 'I understand a relayer may keep most of my bridge',
       dialogLine: dialogLine('critical', [], 'lets a relayer keep your Across bridge'),
     }
@@ -1221,7 +1223,7 @@ type SwapOrder = Readonly<{
 
 /**
  * A swap order: who receives what it pays (against the wallet's own account, never the dApp's params), what it pays
- * when Vexo cannot value it (a token Vexo does not know is critical, as Seaport's), whether it pays back at least half,
+ * when the wallet cannot value it (a token the wallet does not know is critical, as Seaport's), whether it pays back at least half,
  * and whether another contract sets its price (1inch extensions).
  */
 function swapOrderRisk(reg: RiskRegistry, o: SwapOrder): readonly RiskFinding[] {
@@ -1242,9 +1244,9 @@ function swapOrderRisk(reg: RiskRegistry, o: SwapOrder): readonly RiskFinding[] 
   if (receiver !== null && isOwnCowShedAccount(o.me, receiver, o.chainId)) {
     findings.push(paysOwnCowShed(receiver))
   } else if (receiver !== null && forwarder !== null) {
-    findings.push(forwardedReceipt(forwarder, o.attestedHost ?? ''))
+    findings.push(forwardedReceipt(reg, forwarder, o.attestedHost ?? ''))
   } else if (receiver !== null && site !== null) {
-    findings.push(paysAnotherOnSite(site, receiver, o.attestedHost ?? ''))
+    findings.push(paysAnotherOnSite(reg, site, receiver, o.attestedHost ?? ''))
   } else if (receiver !== null) {
     findings.push({
       code: 'order_pays_someone_else',
@@ -1258,20 +1260,20 @@ function swapOrderRisk(reg: RiskRegistry, o: SwapOrder): readonly RiskFinding[] 
   // A forwarded receipt already says another contract decides what arrives.
   if (crossChain) {
     findings.push(
-      termsUnread(
-        `This is a cross-chain order (1inch Fusion+): the token, the amount and the network you receive on are written in its extension, which Vexo cannot read — it reads as a caution only because ${o.attestedHost ?? ''}, 1inch's own site, asks for it.`,
+      termsUnread(reg, 
+        `This is a cross-chain order (1inch Fusion+): the token, the amount and the network you receive on are written in its extension, which ${reg.walletName} cannot read — it reads as a caution only because ${o.attestedHost ?? ''}, 1inch's own site, asks for it.`,
       ),
     )
   } else if (placeholder) {
-    findings.push(FUSION_PLUS_OFF_SITE)
+    findings.push(fusionPlusOffSite(reg))
   } else if (order.extension && forwarder === null) {
-    findings.push(termsUnread('The order lets another contract decide what you receive, so Vexo cannot read it from the order — on a site you do not trust, it can be nothing.'))
+    findings.push(termsUnread(reg, `The order lets another contract decide what you receive, so ${reg.walletName} cannot read it from the order — on a site you do not trust, it can be nothing.`))
   }
   // What a Delta order pays at worst: what Velora and the site's partner may take out of its least.
   const get: Fungible = order.delta === null ? order.get : { ...order.get, amount: deltaFloor(order.get.amount, order.delta) }
   const gave = fungibleUsdValue(reg, o.chainId, order.give.token, order.give.amount, o.prices)
   const got = fungibleUsdValue(reg, o.chainId, get.token, get.amount, o.prices)
-  // What comes back needs no price for what leaves: nothing, or under $1 in all, is a giveaway of a token Vexo cannot
+  // What comes back needs no price for what leaves: nothing, or under $1 in all, is a giveaway of a token the wallet cannot
   // value too — a long-tail token, one the user added, any token before the prices load, as Seaport's.
   const gives = order.give.amount > 0n
   if (order.delta !== null) findings.push(...deltaTermsRisk(reg, { chainId: o.chainId, delta: order.delta, least: order.get.amount, get }))
@@ -1319,18 +1321,18 @@ function deltaFloor(least: bigint, d: DeltaTerms): bigint {
 }
 
 /** 1inch's cross-chain placeholder asked for by a site other than 1inch's own. */
-const FUSION_PLUS_OFF_SITE: RiskFinding = {
+const fusionPlusOffSite = (reg: RiskRegistry): RiskFinding => ({
   code: 'order_pays_unknown_tokens',
   level: 'critical',
   headline: 'HIGH RISK — this order pays you in a placeholder worth nothing here',
   body: [
-    "What you receive is 1inch's cross-chain placeholder token, which pays nothing on this network: only 1inch's escrow extension, which Vexo cannot read, makes it a payment on another network.",
+    `What you receive is 1inch's cross-chain placeholder token, which pays nothing on this network: only 1inch's escrow extension, which ${reg.walletName} cannot read, makes it a payment on another network.`,
     "1inch's own site is the only one that asks for these orders.",
     CONTINUE_ONLY_IF_TRUSTED,
   ],
   confirm: 'I understand I may receive nothing for this order',
   dialogLine: dialogLine('critical', [], 'order pays a placeholder worth nothing'),
-}
+})
 
 /**
  * Velora Delta's own terms: a partner's fee from 1% (the contract allows 2%, taken below the order's least), a
@@ -1358,7 +1360,7 @@ function deltaTermsRisk(reg: RiskRegistry, p: Readonly<{ chainId: number; delta:
     })
   }
   if (!delta.readable) {
-    findings.push(termsUnread('Vexo cannot read the fee this order lets a partner of the site take: it can be up to 2% of what you receive, and what solvers add.'))
+    findings.push(termsUnread(reg, `${reg.walletName} cannot read the fee this order lets a partner of the site take: it can be up to 2% of what you receive, and what solvers add.`))
   } else if (delta.partner !== null && delta.feeBps >= HIGH_PARTNER_FEE_BPS) {
     const pct = percentOf(delta.feeBps)
     findings.push({
@@ -1377,7 +1379,7 @@ function deltaTermsRisk(reg: RiskRegistry, p: Readonly<{ chainId: number; delta:
     case 'none':
       return findings
     case 'unreadable':
-      return [...findings, termsUnread('This order bridges what you receive to another network, and Vexo cannot read the bridge whole.')]
+      return [...findings, termsUnread(reg, `This order bridges what you receive to another network, and ${reg.walletName} cannot read the bridge whole.`)]
     case 'bridge':
       return [...findings, deltaBridgeFinding(reg, { chainId: p.chainId, bridge: delta.bridge, get: p.get })]
     default:
@@ -1400,10 +1402,10 @@ function bridgedAsset(reg: RiskRegistry, chainId: number, token: string, side: '
 }
 
 /**
- * The bridge a Delta order pays through: to a network Vexo knows on the same side, the same asset (built-in tokens
+ * The bridge a Delta order pays through: to a network the wallet knows on the same side, the same asset (built-in tokens
  * only), the exact decimal conversion — anything else critical, it is all signed. Across's own module is read whole:
  * no handler or Across's own, a relayer fee capped at 1% calm, to 10% a caution, beyond critical. Velora's choice at
- * settlement (no selector) or another bridge module: a caution, Vexo cannot read their terms.
+ * settlement (no selector) or another bridge module: a caution, the wallet cannot read their terms.
  */
 function deltaBridgeFinding(reg: RiskRegistry, p: Readonly<{ chainId: number; bridge: Extract<DeltaBridge, Readonly<{ kind: 'bridge' }>>; get: Fungible }>): RiskFinding {
   const { bridge } = p
@@ -1416,9 +1418,9 @@ function deltaBridgeFinding(reg: RiskRegistry, p: Readonly<{ chainId: number; br
   if (network === null || !sameSide || sent === null || arrives === null || sent.symbol !== arrives.symbol) {
     return bridgeRefused(
       'order_pays_unknown_tokens',
-      'HIGH RISK — this order bridges what you receive into something Vexo cannot check',
-      `It bridges ${sent?.symbol ?? p.get.token} to ${network ?? `chain ${bridge.destinationChainId.toString()}`}, to arrive as ${arrives?.symbol ?? bridge.outputToken} — ${network === null || !sameSide ? 'a network Vexo does not support' : 'not the same token, as Vexo knows it there'}.`,
-      'bridge into a token Vexo cannot check',
+      `HIGH RISK — this order bridges what you receive into something ${reg.walletName} cannot check`,
+      `It bridges ${sent?.symbol ?? p.get.token} to ${network ?? `chain ${bridge.destinationChainId.toString()}`}, to arrive as ${arrives?.symbol ?? bridge.outputToken} — ${network === null || !sameSide ? `a network ${reg.walletName} does not support` : `not the same token, as ${reg.walletName} knows it there`}.`,
+      `bridge into a token ${reg.walletName} cannot check`,
     )
   }
   // `_convertToDestDecimals`: the amount that arrives is scaled by 10^scalingFactor — any other factor than the two
@@ -1427,23 +1429,23 @@ function deltaBridgeFinding(reg: RiskRegistry, p: Readonly<{ chainId: number; br
     return bridgeRefused('order_underpaid', 'HIGH RISK — this bridge delivers a fraction of what it takes', `It converts what it bridges with the wrong number of decimals: ${arrives.symbol} on ${network} would arrive as a fraction of what leaves.`, 'bridge delivers a fraction of the amount')
   }
   // The selector is delegatecalled on Velora's contract — a bridge module's, or any function of its other modules.
-  if (bridge.protocolSelector === '0x00000000') return termsUnread(`This order bridges what you receive to ${network} with a bridge Velora chooses when it settles: Vexo cannot read its fee.`)
+  if (bridge.protocolSelector === '0x00000000') return termsUnread(reg, `This order bridges what you receive to ${network} with a bridge Velora chooses when it settles: ${reg.walletName} cannot read its fee.`)
   const other = DELTA_OTHER_BRIDGES.get(bridge.protocolSelector)
-  if (other !== undefined) return termsUnread(`This order bridges what you receive to ${network} with ${other}: Vexo cannot read its fee.`)
+  if (other !== undefined) return termsUnread(reg, `This order bridges what you receive to ${network} with ${other}: ${reg.walletName} cannot read its fee.`)
   if (bridge.protocolSelector !== DELTA_ACROSS_BRIDGE) {
     return {
       code: 'order_terms_unread',
       level: 'critical',
-      headline: "HIGH RISK — this order runs a function of Velora's that Vexo cannot identify",
+      headline: `HIGH RISK — this order runs a function of Velora's that ${reg.walletName} cannot identify`,
       body: [`It names ${bridge.protocolSelector} as its bridge: not one of Velora Delta's bridges — any function of its contract can run there.`, CONTINUE_ONLY_IF_TRUSTED],
-      confirm: 'I understand Vexo cannot tell what this order runs',
-      dialogLine: dialogLine('critical', [], 'order runs a function Vexo cannot identify'),
+      confirm: `I understand ${reg.walletName} cannot tell what this order runs`,
+      dialogLine: dialogLine('critical', [], `order runs a function ${reg.walletName} cannot identify`),
     }
   }
   const data = acrossBridgeData(bridge.protocolData)
-  if (data === null) return termsUnread(`This order bridges what you receive to ${network} with Across, with terms Vexo cannot read.`)
+  if (data === null) return termsUnread(reg, `This order bridges what you receive to ${network} with Across, with terms ${reg.walletName} cannot read.`)
   if (data.handler !== null && !(ACROSS_MULTICALL_HANDLERS.get(data.handler.toLowerCase()) ?? []).includes(destination ?? -1)) {
-    return bridgeRefused('order_pays_someone_else', 'HIGH RISK — this bridge delivers to a contract Vexo does not know', `Across would deliver what you receive to ${data.handler} on ${network}, to pass on to you — or not.`, 'bridge delivers to an unknown contract')
+    return bridgeRefused('order_pays_someone_else', `HIGH RISK — this bridge delivers to a contract ${reg.walletName} does not know`, `Across would deliver what you receive to ${data.handler} on ${network}, to pass on to you — or not.`, 'bridge delivers to an unknown contract')
   }
   const share = p.get.amount === 0n ? 0n : (data.maxRelayerFee * 10n ** 18n) / p.get.amount
   const fee = feeText(share > 10n ** 18n ? 10n ** 18n : share)
@@ -1497,16 +1499,16 @@ function paysOwnCowShed(account: string): RiskFinding {
 
 /**
  * An order paying a service's own forwarder, asked for by the service's own site: the forwarder takes the order's
- * fees and sends the rest on to a receiver Vexo cannot read — the service's site set it. From any other site, the same
+ * fees and sends the rest on to a receiver the wallet cannot read — the service's site set it. From any other site, the same
  * order is critical: a site can write its own receiver there.
  */
-function forwardedReceipt(f: OrderForwarder, host: string): RiskFinding {
+function forwardedReceipt(reg: RiskRegistry, f: OrderForwarder, host: string): RiskFinding {
   return {
     code: 'order_terms_unread',
     level: 'caution',
     headline: `CAUTION — ${f.service} forwards what you receive`,
     body: [
-      `What you receive goes to ${f.service}'s settlement contract (${ethers.getAddress(f.forwarder)}), which takes the order's fees and sends the rest on to the receiver written in the order — a part of it Vexo cannot read.`,
+      `What you receive goes to ${f.service}'s settlement contract (${ethers.getAddress(f.forwarder)}), which takes the order's fees and sends the rest on to the receiver written in the order — a part of it ${reg.walletName} cannot read.`,
       `It reads as a caution only because ${host}, ${f.service}'s own site, asks for it; from any other site this order would be a high risk.`,
       'Check what you receive on the site before you sign.',
     ],
@@ -1517,17 +1519,17 @@ function forwardedReceipt(f: OrderForwarder, host: string): RiskFinding {
 
 /**
  * An order paying another address, asked for by the service's own app: CoW Swap writes a bridge's deposit address
- * there for a cross-chain swap (NEAR Intents), or the recipient the user typed. Vexo can check neither: a caution, said
+ * there for a cross-chain swap (NEAR Intents), or the recipient the user typed. The wallet can check neither: a caution, said
  * plainly, on the app's attested host only — anywhere else the same order is critical.
  */
-function paysAnotherOnSite(site: OrderSite, receiver: string, host: string): RiskFinding {
+function paysAnotherOnSite(reg: RiskRegistry, site: OrderSite, receiver: string, host: string): RiskFinding {
   return {
     code: 'order_pays_someone_else',
     level: 'caution',
     headline: `CAUTION — ${site.service} pays what you receive to another address`,
     body: [
       `What you receive goes to ${ethers.getAddress(receiver)}, not to your wallet: ${site.service} writes there the deposit address of a bridge for a cross-chain swap, or a recipient you chose.`,
-      `Vexo cannot check where that address sends it. It reads as a caution only because ${host}, ${site.service}'s own site, asks for it; from any other site this order would be a high risk.`,
+      `${reg.walletName} cannot check where that address sends it. It reads as a caution only because ${host}, ${site.service}'s own site, asks for it; from any other site this order would be a high risk.`,
       'Check the recipient on the site before you sign.',
     ],
     confirm: null,
@@ -1537,7 +1539,7 @@ function paysAnotherOnSite(site: OrderSite, receiver: string, host: string): Ris
 
 /**
  * A CoW Shed `ExecuteHooks` for the user's own account: the calls it runs, read as the account's own — what it
- * sends named, a delegatecall critical, a call Vexo cannot read on a verified service (a bridge deposit) a caution.
+ * sends named, a delegatecall critical, a call the wallet cannot read on a verified service (a bridge deposit) a caution.
  */
 function accountHooksRisk(reg: RiskRegistry, chainId: number, grant: Extract<TypedGrant, Readonly<{ kind: 'account_hooks' }>>, wallet: string | null): readonly RiskFinding[] {
   if (grant.unreadable) {
@@ -1545,10 +1547,10 @@ function accountHooksRisk(reg: RiskRegistry, chainId: number, grant: Extract<Typ
       {
         code: 'unreadable_batch',
         level: 'critical',
-        headline: 'HIGH RISK — Vexo cannot read every call of this CoW Shed signature',
-        body: ['It lets your CoW Shed account run calls Vexo cannot read whole, so it cannot tell what they do with the funds in it.', CONTINUE_ONLY_IF_TRUSTED],
-        confirm: 'I understand Vexo cannot read what these calls do',
-        dialogLine: dialogLine('critical', [], 'CoW Shed calls Vexo cannot read'),
+        headline: `HIGH RISK — ${reg.walletName} cannot read every call of this CoW Shed signature`,
+        body: [`It lets your CoW Shed account run calls ${reg.walletName} cannot read whole, so it cannot tell what they do with the funds in it.`, CONTINUE_ONLY_IF_TRUSTED],
+        confirm: `I understand ${reg.walletName} cannot read what these calls do`,
+        dialogLine: dialogLine('critical', [], `CoW Shed calls ${reg.walletName} cannot read`),
       },
     ]
   }
@@ -1563,7 +1565,7 @@ function accountHooksRisk(reg: RiskRegistry, chainId: number, grant: Extract<Typ
       const bridge = call.delegatecall ? (readCowBridgeHook(hook) ?? readCowBungeeHook(hook)) : null
       if (bridge !== null) return [acrossBridgeFinding(reg, { chainId, bridge, account: grant.account, wallet })]
       if (!call.delegatecall) return callRisk(reg, { chainId, to: call.to, valueWei: call.valueWei, data: call.data === '0x' ? null : call.data, wallet, context: 'cow_shed', safe: grant.account })
-      if (isInternalContract(reg, call.to)) return [internalFinding(call.to)]
+      if (isInternalContract(reg, call.to)) return [internalFinding(reg, call.to)]
       return [
         {
           code: 'safe_delegatecall',
@@ -1602,7 +1604,7 @@ function feeText(feePct: bigint): string {
 
 /**
  * CoW's Across bridge hook, read whole: calm when it delivers to the wallet (or its own CoW Shed account) on a network
- * Vexo knows, in the same token, refunding the account, for a fee under 1%; a caution up to 10%; critical otherwise — a
+ * the wallet knows, in the same token, refunding the account, for a fee under 1%; a caution up to 10%; critical otherwise — a
  * site writes all of these in the plan.
  */
 function acrossBridgeFinding(reg: RiskRegistry, p: Readonly<{ chainId: number; bridge: AcrossBridge; account: string; wallet: string | null }>): RiskFinding {
@@ -1626,9 +1628,9 @@ function acrossBridgeFinding(reg: RiskRegistry, p: Readonly<{ chainId: number; b
   if (network === null || side === null || !sameSide || sent === null || arrives === null || sent.symbol !== arrives.symbol || sent.decimals !== arrives.decimals) {
     return bridgeRefused(
       'order_pays_unknown_tokens',
-      'HIGH RISK — this bridges your funds into something Vexo cannot check',
-      `It bridges ${sent?.symbol ?? bridge.inputToken} to ${network ?? `chain ${bridge.destinationChainId.toString()}`}, to arrive as ${arrives?.symbol ?? bridge.outputToken} — ${network === null || !sameSide ? 'a network Vexo does not support' : 'not the same token, as Vexo knows it there'}.`,
-      'bridge into a token Vexo cannot check',
+      `HIGH RISK — this bridges your funds into something ${reg.walletName} cannot check`,
+      `It bridges ${sent?.symbol ?? bridge.inputToken} to ${network ?? `chain ${bridge.destinationChainId.toString()}`}, to arrive as ${arrives?.symbol ?? bridge.outputToken} — ${network === null || !sameSide ? `a network ${reg.walletName} does not support` : `not the same token, as ${reg.walletName} knows it there`}.`,
+      `bridge into a token ${reg.walletName} cannot check`,
     )
   }
   // Bungee's route converts the amount with the decimals its data names: any other than the two tokens' own delivers a
@@ -1681,7 +1683,7 @@ function cowShedSelfCall(): RiskFinding {
 }
 
 /**
- * What a taker-priced order (a 1inch limit order, 0x) gives when Vexo cannot value it: whoever fills it pays exactly
+ * What a taker-priced order (a 1inch limit order, 0x) gives when the wallet cannot value it: whoever fills it pays exactly
  * the amount signed, so $10,000 of a long-tail token sold for $2 read calm. Where solvers compete, they
  * pay more than the signed minimum.
  */
@@ -1689,18 +1691,18 @@ function unvaluedGive(reg: RiskRegistry, chainId: number, order: Extract<TypedGr
   return {
     code: 'order_unvalued',
     level: 'caution',
-    headline: 'CAUTION — Vexo cannot value what you give',
+    headline: `CAUTION — ${reg.walletName} cannot value what you give`,
     body: [
       `You give ${amountText(reg, chainId, order.give.token, order.give.amount)} and receive ${amountText(reg, chainId, order.get.token, order.get.amount)} (${aboutUsd(got)}).`,
       'Whoever fills this order pays exactly that amount: check it is worth what you give before you sign.',
     ],
     confirm: null,
-    dialogLine: dialogLine('caution', [], 'order gives what Vexo cannot value'),
+    dialogLine: dialogLine('caution', [], `order gives what ${reg.walletName} cannot value`),
   }
 }
 
 /**
- * What an order pays when Vexo cannot value it. In a token it does not know, filled by anyone at the signed price (a
+ * What an order pays when the wallet cannot value it. In a token it does not know, filled by anyone at the signed price (a
  * 1inch limit order, 0x), critical: the attacker fills it with a worthless token of their own. Where solvers compete
  * to fill it (CoW, Velora Delta, 1inch Fusion) a long-tail buy is an ordinary trade: a caution. In a known token with
  * no price, a caution.
@@ -1711,20 +1713,20 @@ function unvaluedReceipt(reg: RiskRegistry, chainId: number, get: Fungible, pric
     return {
       code: 'order_unvalued',
       level: 'caution',
-      headline: 'CAUTION — Vexo cannot value what you receive',
+      headline: `CAUTION — ${reg.walletName} cannot value what you receive`,
       body: [
         known
-          ? `You receive ${amountText(reg, chainId, get.token, get.amount)}, and Vexo has no price for it. Check what it is worth before you sign.`
-          : `You receive at least ${amountText(reg, chainId, get.token, get.amount)}. Vexo cannot value it: check the token and the amount before you sign.`,
+          ? `You receive ${amountText(reg, chainId, get.token, get.amount)}, and ${reg.walletName} has no price for it. Check what it is worth before you sign.`
+          : `You receive at least ${amountText(reg, chainId, get.token, get.amount)}. ${reg.walletName} cannot value it: check the token and the amount before you sign.`,
       ],
       confirm: null,
-      dialogLine: dialogLine('caution', [], 'order pays what Vexo cannot value'),
+      dialogLine: dialogLine('caution', [], `order pays what ${reg.walletName} cannot value`),
     }
   }
   return {
     code: 'order_pays_unknown_tokens',
     level: 'critical',
-    headline: 'HIGH RISK — this order pays you only in a token Vexo does not know',
+    headline: `HIGH RISK — this order pays you only in a token ${reg.walletName} does not know`,
     body: [`You receive ${amountText(reg, chainId, get.token, get.amount)} for what you give.`, UNKNOWN_TOKEN_PAYMENT, CONTINUE_ONLY_IF_TRUSTED],
     confirm: 'I understand I may receive nothing of value for this order',
     dialogLine: dialogLine('critical', [], 'order pays only in unknown tokens'),
@@ -1733,14 +1735,14 @@ function unvaluedReceipt(reg: RiskRegistry, chainId: number, get: Fungible, pric
 
 const hasRole = (reg: RiskRegistry, chainId: number, address: string, role: VerifiedRole): boolean => verifiedOf(reg, chainId, address)?.role === role
 
-/** A contract Vexo knows: a verified service's, or a token of the registry. */
+/** A contract the wallet knows: a verified service's, or a token of the registry. */
 function knownContract(reg: RiskRegistry, chainId: number | null, address: string | null): boolean {
   return address !== null && (verifiedOf(reg, chainId, address) !== null || knownTokenOf(reg, chainId, address) !== null)
 }
 
 /**
  * A signature none of the readers knows. For no contract (a sign-in, a vote; the zero address too) or a registry token,
- * nothing; for a verified service, a caution — "a real service, but Vexo cannot read this" (verified must never make
+ * nothing; for a verified service, a caution — "a real service, but the wallet cannot read this" (verified must never make
  * an order calmer than an unknown contract's); for any other contract, a caution.
  */
 function unknownSignature(reg: RiskRegistry, chainId: number, contract: string | null): readonly RiskFinding[] {
@@ -1751,10 +1753,10 @@ function unknownSignature(reg: RiskRegistry, chainId: number, contract: string |
       {
         code: 'unknown_signature',
         level: 'caution',
-        headline: `CAUTION — Vexo cannot read this ${service.service} signature`,
-        body: [`It is a signature for ${service.service} (${contract}), a real service, but of a kind Vexo cannot read, so it cannot tell what it allows.`, 'Check what it does on the site before you sign.'],
+        headline: `CAUTION — ${reg.walletName} cannot read this ${service.service} signature`,
+        body: [`It is a signature for ${service.service} (${contract}), a real service, but of a kind ${reg.walletName} cannot read, so it cannot tell what it allows.`, 'Check what it does on the site before you sign.'],
         confirm: null,
-        dialogLine: dialogLine('caution', [`${service.service} signature Vexo cannot read`], 'a signature Vexo cannot read'),
+        dialogLine: dialogLine('caution', [`${service.service} signature ${reg.walletName} cannot read`], `a signature ${reg.walletName} cannot read`),
       },
     ]
   }
@@ -1762,9 +1764,9 @@ function unknownSignature(reg: RiskRegistry, chainId: number, contract: string |
     {
       code: 'unknown_signature',
       level: 'caution',
-      headline: 'CAUTION — Vexo cannot tell what this signature allows',
+      headline: `CAUTION — ${reg.walletName} cannot tell what this signature allows`,
       body: [
-        `It is a signature for the contract ${contract}, which is not on Vexo's list of verified services, so Vexo cannot tell what it allows.`,
+        `It is a signature for the contract ${contract}, which is not on ${reg.walletName}'s list of verified services, so ${reg.walletName} cannot tell what it allows.`,
         'A signature can move funds just as a transaction can. Continue only if you know this site and expected this.',
       ],
       confirm: null,
@@ -1774,7 +1776,7 @@ function unknownSignature(reg: RiskRegistry, chainId: number, contract: string |
 }
 
 /**
- * An order Vexo cannot value only because what it pays is fungible and partly in tokens the registry does not know —
+ * An order the wallet cannot value only because what it pays is fungible and partly in tokens the registry does not know —
  * the attacker's own worthless token is the usual one, added to a giveaway so it would read as "cannot value" instead
  * of "you receive nothing". An NFT, or a known coin without a price, stays a caution.
  */
@@ -1809,7 +1811,7 @@ function underpaidOrder(order: TypedDataOrder, prices: UsdPrices): Readonly<{ ga
   return gave !== null && got !== null && gave > 0 && got < gave * UNDERPAID_SHARE ? { gave, got } : null
 }
 
-function orderRisk(orders: readonly TypedDataOrder[], prices: UsdPrices): readonly RiskFinding[] {
+function orderRisk(reg: RiskRegistry, orders: readonly TypedDataOrder[], prices: UsdPrices): readonly RiskFinding[] {
   const receipts = new Set(orders.map((order) => {
     const receipt = orderReceipt(order, prices)
     return receipt === 'unvalued' && paysOnlyUnknownTokens(order) ? 'unknown_tokens' : receipt
@@ -1819,9 +1821,9 @@ function orderRisk(orders: readonly TypedDataOrder[], prices: UsdPrices): readon
     findings.push({
       code: 'order_pays_unknown_tokens',
       level: 'critical',
-      headline: 'HIGH RISK — this order pays you only in tokens Vexo does not know',
+      headline: `HIGH RISK — this order pays you only in tokens ${reg.walletName} does not know`,
       body: [
-        'Whoever fills this order takes what it gives from your wallet, and pays you in tokens Vexo does not know, and less than $1 of anything it can value.',
+        `Whoever fills this order takes what it gives from your wallet, and pays you in tokens ${reg.walletName} does not know, and less than $1 of anything it can value.`,
         UNKNOWN_TOKEN_PAYMENT,
         CONTINUE_ONLY_IF_TRUSTED,
       ],
@@ -1837,34 +1839,34 @@ function orderRisk(orders: readonly TypedDataOrder[], prices: UsdPrices): readon
     findings.push({
       code: 'order_unvalued',
       level: 'caution',
-      headline: 'CAUTION — Vexo cannot value what you receive',
-      body: ['Vexo cannot tell what you receive for this order is worth (an NFT, a token it does not know, or a coin it has no price for). Check it before you sign.'],
+      headline: `CAUTION — ${reg.walletName} cannot value what you receive`,
+      body: [`${reg.walletName} cannot tell what you receive for this order is worth (an NFT, a token it does not know, or a coin it has no price for). Check it before you sign.`],
       confirm: null,
-      dialogLine: dialogLine('caution', [], 'order pays what Vexo cannot value'),
+      dialogLine: dialogLine('caution', [], `order pays what ${reg.walletName} cannot value`),
     })
   }
   return findings
 }
 
-function unreadablePermit(primaryType: string): RiskFinding {
+function unreadablePermit(reg: RiskRegistry, primaryType: string): RiskFinding {
   // `primaryType` is one of PERMIT_TYPES / AUTHORIZATION_TYPES here: our own names, not the dApp's text.
   return {
     code: 'unreadable_permit',
     level: 'critical',
-    headline: 'HIGH RISK — Vexo cannot read what this permission allows',
-    body: [`It is a ${primaryType} signature, but not in a form Vexo can read, so Vexo cannot tell who could take what.`, CONTINUE_ONLY_IF_TRUSTED],
+    headline: `HIGH RISK — ${reg.walletName} cannot read what this permission allows`,
+    body: [`It is a ${primaryType} signature, but not in a form ${reg.walletName} can read, so ${reg.walletName} cannot tell who could take what.`, CONTINUE_ONLY_IF_TRUSTED],
     confirm: 'I understand I cannot see what I am allowing',
-    dialogLine: dialogLine('critical', [], 'Vexo cannot read this permission'),
+    dialogLine: dialogLine('critical', [], `${reg.walletName} cannot read this permission`),
   }
 }
 
-function permit2NotOfficial(verifyingContract: string | null): RiskFinding {
+function permit2NotOfficial(reg: RiskRegistry, verifyingContract: string | null): RiskFinding {
   return {
     code: 'permit2_not_official',
     level: 'critical',
     headline: 'HIGH RISK — this is not the real Permit2 contract',
     body: [
-      `It is shaped like a Permit2 permission, but it is signed for ${verifyingContract ?? 'no contract'}, not for the Permit2 contract Vexo knows on this network.`,
+      `It is shaped like a Permit2 permission, but it is signed for ${verifyingContract ?? 'no contract'}, not for the Permit2 contract ${reg.walletName} knows on this network.`,
       CONTINUE_ONLY_IF_TRUSTED,
     ],
     confirm: 'I understand this may not be what it claims',

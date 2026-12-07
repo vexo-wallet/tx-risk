@@ -34,7 +34,7 @@ export function knownTokenOf(reg: RiskRegistry, chainId: number | null, address:
 /** "USDC" for a token the wallet knows; the address, said to be unknown, otherwise. */
 export function tokenLabel(reg: RiskRegistry, chainId: number | null, address: string | null): string {
   if (address === null) return 'a token the request does not name'
-  return knownTokenOf(reg, chainId, address)?.symbol ?? `a token Vexo does not know (${address})`
+  return knownTokenOf(reg, chainId, address)?.symbol ?? `a token ${reg.walletName} does not know (${address})`
 }
 
 /** An amount in its own units, thousands grouped ("2,000,000,000,000"; "0.005"), a whole one without ".0". */

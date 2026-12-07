@@ -111,7 +111,7 @@ function summaryOf(reg: RiskRegistry, t: TypedDataRequest, requestChainId: numbe
 
 function ordersOf(reg: RiskRegistry, t: TypedDataRequest, requestChainId: number, prices: UsdPrices): Pick<TypedDataSummary, 'orders' | 'orderLines'> {
   const orders = describeOrders(reg, t, requestChainId)
-  return { orders, orderLines: orders.flatMap((order) => orderLines(order, prices)) }
+  return { orders, orderLines: orders.flatMap((order) => orderLines(reg, order, prices)) }
 }
 
 // ── The field tree ──────────────────────────────────────────────────

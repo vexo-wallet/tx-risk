@@ -65,6 +65,7 @@ const SOLANA_MINTS: ReadonlyMap<string, Readonly<{ symbol: string }>> = new Map(
 export const INTERNAL_CONTRACT = '0x4242424242424242424242424242424242424242'
 
 export const REGISTRY: RiskRegistry = {
+  walletName: 'Vexo',
   evmNetwork: (chainId) => NETWORKS.get(chainId) ?? null,
   evmToken: (chainId, address) => BY_KEY.get(`${chainId}:${address.toLowerCase()}`) ?? null,
   solanaToken: (mint) => SOLANA_MINTS.get(mint) ?? null,

@@ -369,7 +369,7 @@ export function verifiedServiceOf(chainId: number | null, address: string | null
 
 /**
  * A service's own order forwarder: an order signed for `verifyingContract` may pay `forwarder` instead of
- * the wallet — it takes the order's fees and sends the rest on to a receiver written where Vexo cannot read it (1inch
+ * the wallet — it takes the order's fees and sends the rest on to a receiver written where the wallet cannot read it (1inch
  * Fusion: the order's extension, which the signature binds only by a hash in its salt). By its address alone it is
  * anyone's: a site can write its own receiver there. Calm only on the service's own app, as the app attests it — its
  * exact hosts, never a subdomain: 1inch.com and 1inch.io carry ~90 names, some run by third parties (a feedback board,
@@ -413,7 +413,7 @@ export function orderForwarderOf(p: Readonly<{ chainId: number; verifyingContrac
 /**
  * A service's own app that asks for orders paying another address: CoW Swap writes there the deposit address
  * of a bridge for a cross-chain swap (NEAR Intents' 1Click — captured from swap.cow.fi 2026-10-29: Arbitrum → Base), or a
- * recipient the user typed. Vexo can tell neither which, nor where a deposit address sends it: a caution on the app's own
+ * recipient the user typed. The wallet can tell neither which, nor where a deposit address sends it: a caution on the app's own
  * host as the app attests it, its exact host only; a site anywhere else writes its own address there.
  */
 export type OrderSite = Readonly<{ service: string; verifyingContract: string; chainIds: readonly number[]; hosts: readonly string[] }>
@@ -452,7 +452,7 @@ export const DELTA_ACROSS_BRIDGE = '0x2e09f389'
 
 /**
  * Delta's other bridge modules, by their `bridgeWith*(BridgeContext)` selector (Sourcify ABIs of the modules installed
- * on Arbitrum's adapter, 2026-10-29): a bridge Vexo does not read (a caution). Any other selector is delegatecalled on
+ * on Arbitrum's adapter, 2026-10-29): a bridge the wallet does not read (a caution). Any other selector is delegatecalled on
  * the adapter as well — any function of its 31 modules (fee claims, nonces…) — and is not a bridge.
  */
 export const DELTA_OTHER_BRIDGES: ReadonlyMap<string, string> = new Map([

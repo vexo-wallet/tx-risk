@@ -27,6 +27,8 @@ export type TokenInfo = Readonly<{
 
 /** The lookups the risk engine needs; the caller implements them over its own data. */
 export interface RiskRegistry {
+  /** The wallet's name as the findings say it to the user: "Acme Wallet" cannot check this request. */
+  readonly walletName: string
   /** The EVM network with this chain id, mainnet or testnet; null for one the wallet does not support. */
   evmNetwork(chainId: number): EvmNetworkInfo | null
   /**

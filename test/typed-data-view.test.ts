@@ -561,12 +561,12 @@ describe('what a marketplace order (Seaport) gives and gets', () => {
       ['erc721_criteria', '99', '1', '1', `You give an NFT of ${BAYC} that the filler picks from a list`],
       ['erc1155_criteria', '0', '2', '2', `You give 2 of a token of ${BAYC} that the filler picks`],
     ] as const)('words a %s item (id %s, %s to %s)', (kind, id, start, end, text) => {
-      expect(orderLines(one(kind, id, start, end), {})[1]).toBe(text)
+      expect(orderLines(REGISTRY, one(kind, id, start, end), {})[1]).toBe(text)
     })
 
     it('says when it never ends; an end before now is still a date', () => {
-      expect(orderLines({ ...one('erc721', '1', '1'), endTime: ethers.MaxUint256.toString() }, {}).at(-1)).toBe('It can be filled at any time: it never ends.')
-      expect(orderLines({ ...one('erc721', '1', '1'), endTime: '0' }, {}).at(-1)).toBe('It can be filled until 1970-01-01 00:00 UTC.')
+      expect(orderLines(REGISTRY, { ...one('erc721', '1', '1'), endTime: ethers.MaxUint256.toString() }, {}).at(-1)).toBe('It can be filled at any time: it never ends.')
+      expect(orderLines(REGISTRY, { ...one('erc721', '1', '1'), endTime: '0' }, {}).at(-1)).toBe('It can be filled until 1970-01-01 00:00 UTC.')
     })
 
     it('says what the offerer receives for it: fairly, nothing, dust, or what cannot be valued', () => {
@@ -579,9 +579,9 @@ describe('what a marketplace order (Seaport) gives and gets', () => {
     })
 
     it('leaves out what moves nothing', () => {
-      expect(orderLines(base, {})).toEqual([])
+      expect(orderLines(REGISTRY, base, {})).toEqual([])
       const withZeroFee = { ...one('erc721', '1', '1'), toOthers: [{ kind: 'native' as const, token: ZERO, identifier: '0', startAmount: '0', endAmount: '0', asset: null, recipient: FEES }] }
-      expect(orderLines(withZeroFee, {}).some((line) => line.includes(FEES))).toBe(false)
+      expect(orderLines(REGISTRY, withZeroFee, {}).some((line) => line.includes(FEES))).toBe(false)
     })
   })
 })

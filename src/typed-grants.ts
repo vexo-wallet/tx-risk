@@ -109,7 +109,7 @@ const SAFE_MULTISEND: ReadonlySet<string> = new Set(
   ].map((a) => a.toLowerCase()),
 )
 const MULTI_SEND = '0x8d80ff0a'
-/** More calls than this in one Safe batch and it is read as one Vexo cannot read. */
+/** More calls than this in one Safe batch and it is read as one the wallet cannot read. */
 const MAX_SAFE_CALLS = 32
 const DELEGATECALL = 1n
 
@@ -283,7 +283,7 @@ function accountHooks(t: TypedDataRequest, at: At, account: string | null): Type
 const HAS_EXTENSION = 1n << 249n
 
 /**
- * Swap orders, by their fields (on a verifying contract Vexo does not know, the engine adds the unknown-signature caution):
+ * Swap orders, by their fields (on a verifying contract the wallet does not know, the engine adds the unknown-signature caution):
  * - CoW: Order(sellToken, buyToken, receiver, sellAmount, buyAmount, …, feeAmount, …) — at most sellAmount + feeAmount
  *   leaves, at least buyAmount comes back; a zero receiver is the signer.
  * - 1inch: Order(…, maker, receiver, makerAsset, takerAsset, makingAmount, takingAmount, makerTraits | interactions …) —

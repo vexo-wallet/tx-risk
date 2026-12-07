@@ -9,7 +9,7 @@
  */
 
 import bs58 from 'bs58'
-import { UNASSESSED } from './assess-evm.js'
+import { unassessed } from './assess-evm.js'
 import type { RiskRegistry } from './registry.js'
 import { Err, Ok, type Result } from './result.js'
 import { dialogLine, unitsText } from './risk-text.js'
@@ -136,12 +136,12 @@ function walletActs(ix: SolanaInstruction, index: number, wallet: Uint8Array, si
 export function assessSolanaTransaction(bytes: Uint8Array, walletPubkey: Uint8Array, registry: RiskRegistry): RiskAssessment {
   try {
     const parsed = parseSolanaTransaction(bytes)
-    if (!parsed.ok) return UNASSESSED
+    if (!parsed.ok) return unassessed(registry)
     const instructions = solanaInstructionsOf(parsed.value.message)
-    if (!instructions.ok) return UNASSESSED
+    if (!instructions.ok) return unassessed(registry)
     return assessmentOf(merged(instructions.value.flatMap((ix) => instructionFindings(registry, ix, walletPubkey))), null)
   } catch {
-    return UNASSESSED
+    return unassessed(registry)
   }
 }
 

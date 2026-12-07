@@ -63,7 +63,8 @@ export const DUST_USD = 1
 
 const RECEIVE_NOTHING = 'DANGER: you receive NOTHING for it — whoever fills this order takes what it gives.'
 const RECEIVE_DUST = 'DANGER: you receive almost nothing for it (under $1) — whoever fills this order takes what it gives for that.'
-const RECEIVE_UNVALUED = 'Vexo cannot tell what you receive for it is worth (an NFT, a token it does not know, or a coin it has no price for): check it before you sign.'
+const receiveUnvalued = (reg: RiskRegistry): string =>
+  `${reg.walletName} cannot tell what you receive for it is worth (an NFT, a token it does not know, or a coin it has no price for): check it before you sign.`
 
 /** What an order pays the offerer for what it gives: fairly (≥ $1 valued), nothing, dust (< $1 in all), or unvalued in part. */
 export type OrderReceipt = 'fair' | 'nothing' | 'dust' | 'unvalued'
@@ -83,25 +84,25 @@ export function orderReceipt(order: TypedDataOrder, prices: UsdPrices): OrderRec
   return values.every((v) => v !== null) ? 'dust' : 'unvalued'
 }
 
-const RECEIPT_WARNING: Readonly<Record<OrderReceipt, string | null>> = {
+const receiptWarning = (reg: RiskRegistry): Readonly<Record<OrderReceipt, string | null>> => ({
   fair: null,
   nothing: RECEIVE_NOTHING,
   dust: RECEIVE_DUST,
-  unvalued: RECEIVE_UNVALUED,
-}
+  unvalued: receiveUnvalued(reg),
+})
 
 /** What an order does, as the approval screens word it: given, received, paid to others, until when. */
-export function orderLines(order: TypedDataOrder, prices: UsdPrices): readonly string[] {
+export function orderLines(reg: RiskRegistry, order: TypedDataOrder, prices: UsdPrices): readonly string[] {
   const receipt = orderReceipt(order, prices)
   if (receipt === null) return []
   const received = order.toOfferer.filter(isNonZero)
-  const warning = RECEIPT_WARNING[receipt]
+  const warning = receiptWarning(reg)[receipt]
   return [
     `A marketplace order from ${order.offerer}:`,
-    ...order.offer.filter(isNonZero).map((item) => `You give ${orderItemText(item)}`),
-    ...received.map((item) => `You receive ${orderItemText(item)}`),
+    ...order.offer.filter(isNonZero).map((item) => `You give ${orderItemText(reg, item)}`),
+    ...received.map((item) => `You receive ${orderItemText(reg, item)}`),
     ...(warning === null ? [] : [warning]),
-    ...order.toOthers.filter(isNonZero).map((item) => `It pays ${item.recipient} ${orderItemText(item)}`),
+    ...order.toOthers.filter(isNonZero).map((item) => `It pays ${item.recipient} ${orderItemText(reg, item)}`),
     BigInt(order.endTime) > LAST_DATE_SECOND
       ? 'It can be filled at any time: it never ends.'
       : `It can be filled until ${utcText(order.endTime)} UTC.`,
@@ -126,7 +127,7 @@ export function usdValueOf(item: TypedDataOrderItem, prices: UsdPrices): number 
   return Number(ethers.formatUnits(BigInt(least), item.asset.decimals)) * price
 }
 
-function orderItemText(item: TypedDataOrderItem): string {
+function orderItemText(reg: RiskRegistry, item: TypedDataOrderItem): string {
   const amount = (units: string): string => groupedUnits(BigInt(units), item.asset === null ? 0 : item.asset.decimals)
   const range = item.startAmount === item.endAmount ? amount(item.startAmount) : `${amount(item.startAmount)} to ${amount(item.endAmount)}`
   const picked = `the filler picks${item.identifier === '0' ? '' : ' from a list'}`
@@ -134,7 +135,7 @@ function orderItemText(item: TypedDataOrderItem): string {
     case 'native':
       return item.asset === null ? `${range} base units of the native coin` : `${range} ${item.asset.symbol}`
     case 'erc20':
-      return item.asset === null ? `${range} base units of ${item.token}, a token Vexo does not know` : `${range} ${item.asset.symbol} (${item.token})`
+      return item.asset === null ? `${range} base units of ${item.token}, a token ${reg.walletName} does not know` : `${range} ${item.asset.symbol} (${item.token})`
     case 'erc721':
       return `NFT #${item.identifier} of ${item.token}`
     case 'erc1155':
