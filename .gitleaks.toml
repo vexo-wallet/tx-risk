@@ -1,0 +1,12 @@
+# gitleaks reads this file from the repository root (CI: `gitleaks detect --source /repo`).
+title = "tx-risk gitleaks config"
+
+[extend]
+useDefault = true
+
+# A 20-byte EVM address (a token, router or test account) is a public identifier, never a secret. The default
+# generic-api-key rule flags addresses assigned to keys such as `sellToken`; a 32-byte private key is still caught.
+[[allowlists]]
+description = "EVM addresses"
+regexTarget = "secret"
+regexes = ['''^0x[0-9a-fA-F]{40}$''']

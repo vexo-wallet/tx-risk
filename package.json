@@ -1,0 +1,55 @@
+{
+  "name": "@vexowallet/tx-risk",
+  "version": "0.1.0",
+  "description": "Explain what a dApp transaction or signature really grants before the user signs it: unlimited approvals, NFT operators, Permit/Permit2 and other typed grants, CoW Shed and bridge hooks, risky Solana instructions — with a risk level.",
+  "keywords": [
+    "wallet",
+    "ethereum",
+    "evm",
+    "solana",
+    "eip-712",
+    "permit2",
+    "approval",
+    "phishing",
+    "drainer",
+    "walletconnect"
+  ],
+  "homepage": "https://vexowallet.com",
+  "license": "MIT",
+  "author": "Vexo International LLC",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "bs58": "^5.0.0",
+    "ethers": "^6.16.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "vite": "^7.3.0",
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
+  }
+}

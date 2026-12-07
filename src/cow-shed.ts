@@ -1,0 +1,98 @@
+/**
+ * CoW Shed: the account CoW Swap gives each user — a proxy at an address fixed by the user's own
+ * (CREATE2, salt = the user), which runs only the calls its owner signs (`ExecuteHooks`, EIP-712, the proxy as the
+ * verifying contract). A cross-chain CoW order pays it, and its post-hook bridges what it received: an order paying it pays
+ * the user, and the hook signature is what to read.
+ *
+ * The deployments CoW's SDK derives the account with (cow-sdk `packages/cow-shed/src/const.ts`: 1.0.0, 1.0.1, 2.1.0) and
+ * the 2.1.0 implementation's second factory (cow-shed `networks.json`); every derivation checked 2026-10-26 against the
+ * factory's own `proxyOf` on Ethereum and Base, the 2.1.0 creation code against the factories' `PROXY_CREATION_CODE()`,
+ * and code at each factory on the 7 mainnets (1.0.0 is not on Optimism or BSC). Pure: a few hashes per owner.
+ */
+
+import { ethers } from 'ethers'
+
+const INIT_CODE_1_0_0 =
+  '0x' +
+    '60a034608e57601f61037138819003918201601f19168301916001600160401b038311848410176093578084926040948552833981010312' +
+    '608e57604b602060458360a9565b920160a9565b6080527f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc' +
+    '556040516102b490816100bd8239608051818181608f01526101720152f35b600080fd5b634e487b7160e01b600052604160045260246000' +
+    'fd5b51906001600160a01b0382168203608e5756fe60806040526004361015610018575b3661019457610194565b6000803560e01c908163' +
+    '025b22bc1461003b575063f851a4400361000e5761010d565b3461010a5760207fffffffffffffffffffffffffffffffffffffffffffffff' +
+    'fffffffffffffffffc36011261010a5773ffffffffffffffffffffffffffffffffffffffff60043581811691828203610106577f00000000' +
+    '00000000000000000000000000000000000000000000000000000000163314600014610101577f360894a13ba1a3210667c828492db98dca' +
+    '3e2076cc3735a920a3ca505d382bbc557fbc7cd75a20ee27fd9adebab32041f755214dbc6bffa90cc0225b39da2e5c2d3b8280a280f35b61' +
+    '023d565b8380fd5b80fd5b346101645760007ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc3601126101' +
+    '64576020610146610169565b73ffffffffffffffffffffffffffffffffffffffff60405191168152f35b600080fd5b333003610101577f00' +
+    '0000000000000000000000000000000000000000000000000000000000000090565b60ff7f68df44b1011761f481358c0f49a711192727fb' +
+    '02c377d697bcb0ea8ff8393ac0541615806101ef575b1561023d5760046040517ff92ee8a900000000000000000000000000000000000000' +
+    '0000000000000000008152fd5b507f400ada75000000000000000000000000000000000000000000000000000000007fffffffff00000000' +
+    '0000000000000000000000000000000000000000000000006000351614156101c0565b7f360894a13ba1a3210667c828492db98dca3e2076' +
+    'cc3735a920a3ca505d382bbc546000808092368280378136915af43d82803e1561027a573d90f35b3d90fdfea2646970667358221220c7c2' +
+    '6ff3040b96a28e96d6d27b743972943aeaef81cc821544c5fe1e24f9b17264736f6c63430008190033'
+
+const INIT_CODE_1_0_1 =
+  '0x' +
+    '60a03461009557601f61033d38819003918201601f19168301916001600160401b0383118484101761009957808492604094855283398101' +
+    '031261009557610052602061004b836100ad565b92016100ad565b6080527f360894a13ba1a3210667c828492db98dca3e2076cc3735a920' +
+    'a3ca505d382bbc5560405161027b90816100c28239608051818181608b01526101750152f35b5f80fd5b634e487b7160e01b5f5260416004' +
+    '5260245ffd5b51906001600160a01b03821682036100955756fe60806040526004361015610018575b3661019757610197565b5f3560e01c' +
+    '8063025b22bc146100375763f851a4400361000e57610116565b346101125760207fffffffffffffffffffffffffffffffffffffffffffff' +
+    'fffffffffffffffffffc3601126101125760043573ffffffffffffffffffffffffffffffffffffffff81169081810361011257337f000000' +
+    '000000000000000000000000000000000000000000000000000000000073ffffffffffffffffffffffffffffffffffffffff160361010d57' +
+    '7f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc557fbc7cd75a20ee27fd9adebab32041f755214dbc6bff' +
+    'a90cc0225b39da2e5c2d3b5f80a2005b61023d565b5f80fd5b34610112575f7fffffffffffffffffffffffffffffffffffffffffffffffff' +
+    'fffffffffffffffc36011261011257602061014e61016c565b73ffffffffffffffffffffffffffffffffffffffff60405191168152f35b33' +
+    '300361010d577f000000000000000000000000000000000000000000000000000000000000000090565b60ff7f68df44b1011761f481358c' +
+    '0f49a711192727fb02c377d697bcb0ea8ff8393ac0541615806101f0575b1561023d577ff92ee8a900000000000000000000000000000000' +
+    '0000000000000000000000005f5260045ffd5b507f400ada75000000000000000000000000000000000000000000000000000000007fffff' +
+    'ffff000000000000000000000000000000000000000000000000000000005f351614156101c3565b5f807f360894a13ba1a3210667c82849' +
+    '2db98dca3e2076cc3735a920a3ca505d382bbc54368280378136915af43d5f803e15610277573d5ff35b3d5ffd'
+
+const INIT_CODE_2_1_0 =
+  '0x' +
+    '60a03461009557601f61033d38819003918201601f19168301916001600160401b0383118484101761009957808492604094855283398101' +
+    '031261009557610052602061004b836100ad565b92016100ad565b6080527f360894a13ba1a3210667c828492db98dca3e2076cc3735a920' +
+    'a3ca505d382bbc5560405161027b90816100c28239608051818181608b01526101750152f35b5f80fd5b634e487b7160e01b5f5260416004' +
+    '5260245ffd5b51906001600160a01b03821682036100955756fe60806040526004361015610018575b3661019757610197565b5f3560e01c' +
+    '8063025b22bc146100375763f851a4400361000e57610116565b346101125760207fffffffffffffffffffffffffffffffffffffffffffff' +
+    'fffffffffffffffffffc3601126101125760043573ffffffffffffffffffffffffffffffffffffffff81169081810361011257337f000000' +
+    '000000000000000000000000000000000000000000000000000000000073ffffffffffffffffffffffffffffffffffffffff160361010d57' +
+    '7f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc557fbc7cd75a20ee27fd9adebab32041f755214dbc6bff' +
+    'a90cc0225b39da2e5c2d3b5f80a2005b61023d565b5f80fd5b34610112575f7fffffffffffffffffffffffffffffffffffffffffffffffff' +
+    'fffffffffffffffc36011261011257602061014e61016c565b73ffffffffffffffffffffffffffffffffffffffff60405191168152f35b33' +
+    '300361010d577f000000000000000000000000000000000000000000000000000000000000000090565b60ff7f68df44b1011761f481358c' +
+    '0f49a711192727fb02c377d697bcb0ea8ff8393ac0541615806101f0575b1561023d577ff92ee8a900000000000000000000000000000000' +
+    '0000000000000000000000005f5260045ffd5b507fc4d66de8000000000000000000000000000000000000000000000000000000007fffff' +
+    'ffff000000000000000000000000000000000000000000000000000000005f351614156101c3565b5f807f360894a13ba1a3210667c82849' +
+    '2db98dca3e2076cc3735a920a3ca505d382bbc54368280378136915af43d5f803e15610277573d5ff35b3d5ffd'
+
+/** `chainIds`: the mainnets the factory has code on (an account no factory can create there is not the user's). */
+type Deployment = Readonly<{ factory: string; implementation: string; initCode: string; chainIds: readonly number[] }>
+
+const ALL_MAINNETS: readonly number[] = [1, 10, 56, 137, 8453, 42161, 43114]
+
+const DEPLOYMENTS: readonly Deployment[] = [
+  // 1.0.0's factory has no code on Optimism or BSC.
+  { factory: '0x00E989b87700514118Fa55326CD1cCE82faebEF6', implementation: '0x2CFFA8cf11B90C9F437567b86352169dF4009F73', initCode: INIT_CODE_1_0_0, chainIds: [1, 137, 8453, 42161, 43114] },
+  { factory: '0x312f92fe5f1710408B20D52A374fa29e099cFA86', implementation: '0xa2704cf562ad418bf0453f4b662ebf6a2489ed88', initCode: INIT_CODE_1_0_1, chainIds: ALL_MAINNETS },
+  { factory: '0x0a654985c5856ab562237286f36d55c0ff637213', implementation: '0xF0D586aB0017fDfE2ACf4AB008B3Ddb2CF50bB09', initCode: INIT_CODE_2_1_0, chainIds: ALL_MAINNETS },
+  { factory: '0xc94f7d71d022e773b0b516841ff867c06f39726b', implementation: '0xF0D586aB0017fDfE2ACf4AB008B3Ddb2CF50bB09', initCode: INIT_CODE_2_1_0, chainIds: ALL_MAINNETS },
+]
+
+/** The CoW Shed accounts `owner` has (or would have) under each deployment on `chainId` (every one when null), checksummed. */
+export function cowShedAccountsOf(owner: string, chainId: number | null = null): readonly string[] {
+  const user = ethers.getAddress(owner)
+  const coder = ethers.AbiCoder.defaultAbiCoder()
+  return DEPLOYMENTS.filter((d) => chainId === null || d.chainIds.includes(chainId)).map((d) => {
+    const initCodeHash = ethers.keccak256(ethers.concat([d.initCode, coder.encode(['address', 'address'], [d.implementation, user])]))
+    return ethers.getCreate2Address(d.factory, ethers.zeroPadValue(user, 32), initCodeHash)
+  })
+}
+
+/** Whether `account` is `owner`'s own CoW Shed account on `chainId`; false when either is unknown or not an address. */
+export function isOwnCowShedAccount(owner: string | null, account: string | null, chainId: number): boolean {
+  if (owner === null || account === null || !ethers.isAddress(owner) || !ethers.isAddress(account)) return false
+  const target = account.toLowerCase()
+  return cowShedAccountsOf(owner, chainId).some((a) => a.toLowerCase() === target)
+}
